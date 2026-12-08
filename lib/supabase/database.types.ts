@@ -1430,7 +1430,7 @@ export type Database = {
           profile_id: string | null
           qualification: string | null
           school_id: string
-          staff_no: string
+          staff_no?: string
           status: string
         }
         Insert: {
@@ -1445,7 +1445,7 @@ export type Database = {
           profile_id?: string | null
           qualification?: string | null
           school_id: string
-          staff_no: string
+          staff_no?: string
           status?: string
         }
         Update: {
@@ -1522,7 +1522,7 @@ export type Database = {
       }
       students: {
         Row: {
-          admission_no: string
+          admission_no?: string
           created_at: string
           date_of_birth: string | null
           first_name: string
@@ -1534,7 +1534,7 @@ export type Database = {
           status: string
         }
         Insert: {
-          admission_no: string
+          admission_no?: string
           created_at?: string
           date_of_birth?: string | null
           first_name: string
@@ -2061,6 +2061,10 @@ export type Database = {
       }
       my_guardian_student_ids: { Args: never; Returns: string[] }
       my_student_id: { Args: never; Returns: string }
+      preview_person_no: {
+        Args: { p_kind: string; p_id: string; p_year?: number | null }
+        Returns: string
+      }
       seed_default_attendance_statuses: {
         Args: { target_school_id: string }
         Returns: undefined

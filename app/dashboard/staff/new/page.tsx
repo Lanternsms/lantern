@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { randomUUID } from 'crypto'
 import { createClient } from '@/lib/supabase/server'
-import { createStaff } from '@/app/dashboard/staff/actions'
-import { CustomFieldInputs } from '@/components/custom-fields'
-import StaffRolesField from '../staff-roles-field'
+import { previewPersonNo } from '@/lib/person-no'
 import Link from 'next/link'
+import { NewStaffForm } from './new-staff-form'
 
 export default async function NewStaffPage({
   searchParams,
@@ -18,7 +18,10 @@ export default async function NewStaffPage({
     ? await supabase.from('profiles').select('school_id').eq('id', user.id).single()
     : { data: null }
 
-  const [{ data: departments }, { data: customFields }, { data: roles }] = await Promise.all([
+  const staffId = randomUUID()
+  const currentYear = new Date().getFullYear()
+
+  const [{ data: departments }, { data: customFields }, { data: roles }, previewStaffNo] = await Promise.all([
     supabase.from('departments').select('id, name').order('name'),
     supabase
       .from('custom_field_definitions')
@@ -33,6 +36,7 @@ export default async function NewStaffPage({
           .order('is_system', { ascending: false })
           .order('name')
       : Promise.resolve({ data: [] }),
+    previewPersonNo(supabase, 'staff', staffId, currentYear),
   ])
 
   return (
@@ -46,65 +50,13 @@ export default async function NewStaffPage({
         <p className="text-sm text-danger-text bg-danger-bg border border-danger-bg rounded-lg px-3 py-2 mb-4">{error}</p>
       )}
 
-      <form action={createStaff} className="space-y-5">
-        <div className="card p-6 space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm text-text-secondary mb-1.5">First Name *</label>
-              <input name="first_name" required className="w-full rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
-            </div>
-            <div>
-              <label className="block text-sm text-text-secondary mb-1.5">Last Name *</label>
-              <input name="last_name" required className="w-full rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm text-text-secondary mb-1.5">Staff Number *</label>
-            <input name="staff_no" required placeholder="e.g. GSS/STF/014" className="w-full rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm text-text-secondary mb-1.5">Phone Number</label>
-              <input name="phone" type="tel" className="w-full rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
-            </div>
-            <div>
-              <label className="block text-sm text-text-secondary mb-1.5">Email Address</label>
-              <input name="email" type="email" className="w-full rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm text-text-secondary mb-1.5">Department</label>
-              <select name="department_id" className="w-full rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary">
-                <option value="">Select...</option>
-                {departments?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm text-text-secondary mb-1.5">Employment Date</label>
-              <input name="employment_date" type="date" className="w-full rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm text-text-secondary mb-1.5">Qualification</label>
-            <input name="qualification" placeholder="e.g. B.Sc Mathematics" className="w-full rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
-          </div>
-
-          {customFields && customFields.length > 0 && (
-            <CustomFieldInputs definitions={customFields as any} />
-          )}
-        </div>
-
-        <StaffRolesField assignableRoles={roles ?? []} />
-
-        <button type="submit" className="w-full bg-primary hover:bg-primary-hover text-white text-sm font-medium rounded-xl py-2.5 transition-colors">
-          Add Staff
-        </button>
-      </form>
+      <NewStaffForm
+        initialStaffId={staffId}
+        initialStaffNo={previewStaffNo ?? ''}
+        departments={departments ?? []}
+        customFields={(customFields as any) ?? []}
+        roles={roles ?? []}
+      />
     </div>
   )
 }

@@ -9,7 +9,7 @@ import { Upload, AlertCircle, CheckCircle2 } from '@/components/icons'
 const TARGET_FIELDS: { key: keyof BulkImportRow; label: string; required: boolean }[] = [
   { key: 'first_name', label: 'First Name', required: true },
   { key: 'last_name', label: 'Last Name', required: true },
-  { key: 'admission_no', label: 'Admission Number', required: true },
+  { key: 'admission_no', label: 'Admission Number', required: false },
   { key: 'class_name', label: 'Class', required: true },
   { key: 'arm_name', label: 'Arm', required: false },
   { key: 'date_of_birth', label: 'Date of Birth', required: false },
@@ -80,7 +80,7 @@ export function BulkImportWizard() {
 
   function downloadTemplate() {
     const csv = 'First Name,Last Name,Admission Number,Class,Arm,Date of Birth,Gender\n' +
-      'Chidinma,Okonkwo,GSS/2025/0142,JSS1,A,2012-04-15,female\n'
+      'Chidinma,Okonkwo,,JSS1,A,2012-04-15,female\n'
     const blob = new Blob([csv], { type: 'text/csv' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -178,7 +178,7 @@ export function BulkImportWizard() {
   if (step === 'preview') {
     const previewRows = mappedRows.slice(0, 10)
     const rowsMissingRequired = mappedRows.filter(
-      (r) => !r.first_name.trim() || !r.last_name.trim() || !r.admission_no.trim() || !r.class_name.trim()
+      (r) => !r.first_name.trim() || !r.last_name.trim() || !r.class_name.trim()
     ).length
 
     return (
@@ -209,12 +209,16 @@ export function BulkImportWizard() {
             </thead>
             <tbody>
               {previewRows.map((row, i) => {
-                const isInvalid = !row.first_name.trim() || !row.last_name.trim() || !row.admission_no.trim() || !row.class_name.trim()
+                const isInvalid = !row.first_name.trim() || !row.last_name.trim() || !row.class_name.trim()
                 return (
                   <tr key={i} className={`border-b border-border last:border-0 ${isInvalid ? 'bg-danger-bg/40' : ''}`}>
                     {TARGET_FIELDS.map((f) => (
                       <td key={f.key} className="px-3 py-2 text-text-primary whitespace-nowrap">
-                        {row[f.key] || <span className="text-text-muted">—</span>}
+                        {row[f.key]?.trim() || (
+                          f.key === 'admission_no'
+                            ? <span className="text-text-muted italic">Auto-generated</span>
+                            : <span className="text-text-muted">—</span>
+                        )}
                       </td>
                     ))}
                   </tr>

@@ -1,5 +1,7 @@
+import { randomUUID } from 'crypto'
 import { createClient } from '@/lib/supabase/server'
 import { createStudent } from '@/app/dashboard/students/actions'
+import { previewPersonNo } from '@/lib/person-no'
 import { CustomFieldInputs } from '@/components/custom-fields'
 import { GuardianRepeater } from '@/components/guardian-repeater'
 import { StudentPhotoUploader } from '@/components/student-photo-uploader'
@@ -43,6 +45,9 @@ export default async function NewStudentPage({
     .select('id, first_name, last_name, phone, relationship')
     .order('first_name')
 
+  const studentId = randomUUID()
+  const previewAdmissionNo = (await previewPersonNo(supabase, 'student', studentId)) ?? ''
+
   return (
     <div className="flex flex-col gap-6 px-5 pb-12 pt-7 sm:px-8 sm:pt-8 max-w-3xl">
       <p className="text-sm text-text-secondary mb-1">
@@ -58,6 +63,7 @@ export default async function NewStudentPage({
       )}
 
       <form action={createStudent} className="space-y-6">
+        <input type="hidden" name="id" value={studentId} />
         {session && <input type="hidden" name="session_id" value={session.id} />}
         <input type="hidden" name="from" value={cameFromMyClass ? 'my-class' : ''} />
 
@@ -154,8 +160,14 @@ export default async function NewStudentPage({
               </>
             )}
             <div>
-              <label className="block text-sm text-text-secondary mb-1.5">Admission Number <span className="text-danger-text">*</span></label>
-              <input name="admission_no" required placeholder="e.g. GSS/2025/0142" className="w-full rounded-lg border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
+              <label className="block text-sm text-text-secondary mb-1.5">Admission Number</label>
+              <input
+                name="admission_no"
+                defaultValue={previewAdmissionNo}
+                readOnly
+                className="w-full rounded-lg border border-border px-3 py-2 text-sm bg-surface-muted text-text-muted cursor-not-allowed focus:outline-none"
+              />
+              <p className="text-xs text-text-muted mt-1">Generated automatically</p>
             </div>
             <div>
               <label className="block text-sm text-text-secondary mb-1.5">Enrolment Date</label>

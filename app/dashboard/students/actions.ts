@@ -1,12 +1,17 @@
 'use server'
 
-import { randomUUID } from 'crypto'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { findOrCreateGuardian } from '@/app/dashboard/guardians/actions'
 import { logSchoolAction } from '@/lib/audit/log-school-actions'
+import {
+  isPersonNoUniqueViolation,
+  isValidPersonNoForUuid,
+  normalizeUuid,
+  previewPersonNo,
+} from '@/lib/person-no'
 
 async function saveCustomFields(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -58,27 +63,49 @@ export async function createStudent(formData: FormData) {
     }
   }
 
-  const studentId = randomUUID()
+  const studentId = normalizeUuid(formData.get('id'))
+  const submittedAdmissionNo = ((formData.get('admission_no') as string) || '').trim()
+  let candidateAdmissionNo: string | null = isValidPersonNoForUuid(submittedAdmissionNo, 'student', studentId)
+    ? submittedAdmissionNo
+    : await previewPersonNo(supabase, 'student', studentId)
 
-  const { error } = await supabase
+  const insertStudentPayload = (admissionNo: string | null) => ({
+    id: studentId,
+    school_id: schoolId,
+    ...(admissionNo ? { admission_no: admissionNo } : {}),
+    first_name: formData.get('first_name') as string,
+    middle_name: (formData.get('middle_name') as string) || null,
+    last_name: formData.get('last_name') as string,
+    date_of_birth: (formData.get('date_of_birth') as string) || null,
+    gender: (formData.get('gender') as string) || null,
+    residential_address: (formData.get('residential_address') as string) || null,
+  })
+
+  let { data: createdStudent, error } = await supabase
     .from('students')
-    .insert({
-      id: studentId,
-      school_id: schoolId,
-      admission_no: formData.get('admission_no') as string,
-      first_name: formData.get('first_name') as string,
-      middle_name: (formData.get('middle_name') as string) || null,
-      last_name: formData.get('last_name') as string,
-      date_of_birth: (formData.get('date_of_birth') as string) || null,
-      gender: (formData.get('gender') as string) || null,
-      residential_address: (formData.get('residential_address') as string) || null,
-    })
+    .insert(insertStudentPayload(candidateAdmissionNo))
+    .select('admission_no')
+    .single()
 
-  if (error) {
-    redirect(`/dashboard/students/new?error=${encodeURIComponent(
-      `${error.message} | user=${user.id} school=${schoolId}`
-    )}`)
+  if (isPersonNoUniqueViolation(error)) {
+    candidateAdmissionNo = await previewPersonNo(supabase, 'student', studentId)
+    const retry = await supabase
+      .from('students')
+      .insert(insertStudentPayload(candidateAdmissionNo))
+      .select('admission_no')
+      .single()
+    createdStudent = retry.data
+    error = retry.error
   }
+
+  if (error || !createdStudent) {
+    const message = isPersonNoUniqueViolation(error)
+      ? 'Could not generate a unique admission number. Please try again.'
+      : `${error?.message ?? 'Failed to create student'} | user=${user.id} school=${schoolId}`
+    redirect(`/dashboard/students/new?error=${encodeURIComponent(message)}`)
+  }
+
+  const admissionNo = createdStudent.admission_no
 
   // Photo upload — best-effort. Uses admin client so storage RLS won't block it.
   if (hasPhoto && photo) {
@@ -179,14 +206,14 @@ export async function createStudent(formData: FormData) {
   await logSchoolAction('student_created', {
     metadata: {
       studentId,
-      admissionNo: formData.get('admission_no'),
+      admissionNo,
       name: `${formData.get('first_name')} ${formData.get('last_name')}`.trim(),
       classLabel,
     },
   })
 
   redirect(
-    `/dashboard/students/success?id=${studentId}&name=${encodeURIComponent(fullName)}&class=${encodeURIComponent(classLabel)}${from ? `&from=${from}` : ''}`
+    `/dashboard/students/success?id=${studentId}&name=${encodeURIComponent(fullName)}&class=${encodeURIComponent(classLabel)}${admissionNo ? `&admissionNo=${encodeURIComponent(admissionNo)}` : ''}${from ? `&from=${from}` : ''}`
   )
 }
 
@@ -380,7 +407,7 @@ async function saveGuardianCustomFieldsAtIndex(
 
 //CSV import
 export type BulkImportRow = {
-  admission_no: string
+  admission_no?: string
   first_name: string
   last_name: string
   date_of_birth: string
@@ -427,8 +454,8 @@ export async function bulkImportStudents(rows: BulkImportRow[]): Promise<BulkImp
     const row = rows[i]
     const rowNum = i + 2 // +1 for header row, +1 for 1-indexing — matches what the user sees in their spreadsheet
 
-    if (!row.first_name?.trim() || !row.last_name?.trim() || !row.admission_no?.trim()) {
-      errors.push({ row: rowNum, message: 'Missing required field (First Name, Last Name, or Admission Number).' })
+    if (!row.first_name?.trim() || !row.last_name?.trim()) {
+      errors.push({ row: rowNum, message: 'Missing required field (First Name or Last Name).' })
       continue
     }
 
@@ -450,21 +477,22 @@ export async function bulkImportStudents(rows: BulkImportRow[]): Promise<BulkImp
       matchedArmId = matchedArm.id
     }
 
+    const suppliedAdmissionNo = row.admission_no?.trim()
     const { data: student, error } = await supabase
       .from('students')
       .insert({
         school_id: schoolId,
-        admission_no: row.admission_no.trim(),
         first_name: row.first_name.trim(),
         last_name: row.last_name.trim(),
         date_of_birth: row.date_of_birth?.trim() || null,
         gender: row.gender?.trim().toLowerCase() || null,
+        ...(suppliedAdmissionNo ? { admission_no: suppliedAdmissionNo } : {}),
       })
-      .select('id')
+      .select('id, admission_no')
       .single()
 
     if (error || !student) {
-      errors.push({ row: rowNum, message: error?.message ?? 'Failed to create student (possibly a duplicate admission number).' })
+      errors.push({ row: rowNum, message: error?.message ?? 'Failed to create student.' })
       continue
     }
 

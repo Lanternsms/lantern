@@ -4,9 +4,9 @@ import { CheckCircle2 } from '@/components/icons'
 export default async function StudentAddedSuccessPage({
   searchParams,
 }: {
-  searchParams: Promise<{ id?: string; name?: string; class?: string; from?: string }>
+  searchParams: Promise<{ id?: string; name?: string; class?: string; admissionNo?: string; from?: string }>
 }) {
-  const { id, name, class: classLabel, from } = await searchParams
+  const { id, name, class: classLabel, admissionNo, from } = await searchParams
   const backHref = from === 'my-class' ? '/dashboard/my-class' : '/dashboard/students'
   const backLabel = from === 'my-class' ? 'Back to My Class' : 'Back to Students'
 
@@ -21,7 +21,14 @@ export default async function StudentAddedSuccessPage({
           Student added successfully
         </h1>
         <p className="text-sm text-text-secondary mb-6">
-          <span className="font-medium text-text-primary">{name}</span> has been added to {classLabel}.
+          <span className="font-medium text-text-primary">{name}</span> has been added to {classLabel}
+          {admissionNo && (
+            <>
+              {' '}with admission number{' '}
+              <span className="font-mono font-medium text-text-primary">{admissionNo}</span>
+            </>
+          )}
+          .
         </p>
 
         <div className="flex items-center justify-center gap-3">

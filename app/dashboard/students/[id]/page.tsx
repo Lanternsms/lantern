@@ -171,6 +171,10 @@ export default async function StudentDetailPage({
             <p className="text-text-primary">{student.first_name} {student.last_name}</p>
           </div>
           <div>
+            <p className="text-text-secondary text-xs mb-0.5">Admission Number</p>
+            <p className="text-text-primary font-mono">{student.admission_no}</p>
+          </div>
+          <div>
             <p className="text-text-secondary text-xs mb-0.5">Date of Birth</p>
             <p className="text-text-primary">{student.date_of_birth ?? 'Not provided'}</p>
           </div>

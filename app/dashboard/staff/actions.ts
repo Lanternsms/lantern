@@ -6,6 +6,13 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { logSchoolAction } from '@/lib/audit/log-school-actions'
+import {
+  extractYearFromIsoDate,
+  isPersonNoUniqueViolation,
+  isValidPersonNoForUuid,
+  normalizeUuid,
+  previewPersonNo,
+} from '@/lib/person-no'
 
 async function getSchoolId(supabase: Awaited<ReturnType<typeof createClient>>) {
   const { data: { user } } = await supabase.auth.getUser()
@@ -115,6 +122,19 @@ async function ensureStaffProfile(
   return profileId
 }
 
+export async function previewStaffNumber(
+  staffId: string,
+  year?: number | null
+): Promise<string | null> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return null
+
+  const normalizedId = normalizeUuid(staffId)
+  const targetYear = typeof year === 'number' && Number.isInteger(year) ? year : new Date().getFullYear()
+  return previewPersonNo(supabase, 'staff', normalizedId, targetYear)
+}
+
 export async function createStaff(formData: FormData) {
   const supabase = await createClient()
   const schoolId = await getSchoolId(supabase)
@@ -125,7 +145,19 @@ export async function createStaff(formData: FormData) {
   const roleIds = Array.from(new Set([...rawRoleIds, ...(singleRoleId ? [singleRoleId] : [])]))
   const firstName = (formData.get('first_name') as string)?.trim()
   const lastName = (formData.get('last_name') as string)?.trim()
-  const staffNo = (formData.get('staff_no') as string)?.trim()
+  const staffId = normalizeUuid(formData.get('id'))
+  const employmentDate = (formData.get('employment_date') as string) || null
+  const employmentYear = extractYearFromIsoDate(employmentDate) ?? new Date().getFullYear()
+  const submittedStaffNo = ((formData.get('staff_no') as string) || '').trim()
+
+  let candidateStaffNo: string | null = isValidPersonNoForUuid(
+    submittedStaffNo,
+    'staff',
+    staffId,
+    employmentYear
+  )
+    ? submittedStaffNo
+    : await previewPersonNo(supabase, 'staff', staffId, employmentYear)
 
   let profileId: string | null = null
 
@@ -150,26 +182,43 @@ export async function createStaff(formData: FormData) {
     }
   }
 
-  const { data: staff, error } = await supabase
+  const insertStaffPayload = (staffNo: string | null) => ({
+    id: staffId,
+    school_id: schoolId,
+    profile_id: profileId,
+    ...(staffNo ? { staff_no: staffNo } : {}),
+    first_name: firstName,
+    last_name: lastName,
+    email: email,
+    phone: (formData.get('phone') as string) || null,
+    department_id: (formData.get('department_id') as string) || null,
+    qualification: (formData.get('qualification') as string) || null,
+    employment_date: employmentDate,
+    status: 'active',
+  })
+
+  let { data: staff, error } = await supabase
     .from('staff')
-    .insert({
-      school_id: schoolId,
-      profile_id: profileId,
-      staff_no: staffNo,
-      first_name: firstName,
-      last_name: lastName,
-      email: email,
-      phone: (formData.get('phone') as string) || null,
-      department_id: (formData.get('department_id') as string) || null,
-      qualification: (formData.get('qualification') as string) || null,
-      employment_date: (formData.get('employment_date') as string) || null,
-      status: 'active',
-    })
-    .select('id')
+    .insert(insertStaffPayload(candidateStaffNo))
+    .select('id, staff_no')
     .single()
 
+  if (isPersonNoUniqueViolation(error)) {
+    candidateStaffNo = await previewPersonNo(supabase, 'staff', staffId, employmentYear)
+    const retry = await supabase
+      .from('staff')
+      .insert(insertStaffPayload(candidateStaffNo))
+      .select('id, staff_no')
+      .single()
+    staff = retry.data
+    error = retry.error
+  }
+
   if (error || !staff) {
-    redirect(`/dashboard/staff/new?error=${encodeURIComponent(error?.message ?? 'Failed to create staff record')}`)
+    const message = isPersonNoUniqueViolation(error)
+      ? 'Could not generate a unique staff number. Please try again.'
+      : error?.message ?? 'Failed to create staff record'
+    redirect(`/dashboard/staff/new?error=${encodeURIComponent(message)}`)
   }
 
   await saveCustomFields(supabase, schoolId, staff.id, formData)
@@ -177,7 +226,7 @@ export async function createStaff(formData: FormData) {
   await logSchoolAction('staff_created', {
     metadata: {
       staffId: staff.id,
-      staffNo,
+      staffNo: staff.staff_no,
       name: `${firstName} ${lastName}`.trim(),
       roleIds: roleIds.length > 0 ? roleIds : undefined,
       profileId: profileId || undefined,
@@ -185,7 +234,7 @@ export async function createStaff(formData: FormData) {
   })
 
   revalidatePath('/dashboard/staff')
-  redirect(`/dashboard/staff/${staff.id}`)
+  redirect(`/dashboard/staff/${staff.id}?created=1`)
 }
 
 export async function updateStaff(staffId: string, formData: FormData) {

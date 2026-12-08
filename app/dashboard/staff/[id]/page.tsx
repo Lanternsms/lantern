@@ -9,10 +9,14 @@ import StaffRolesManager, { RoleItem } from './staff-roles-manager'
 
 export default async function StaffDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>
+  searchParams?: Promise<{ created?: string; error?: string }>
 }) {
   const { id } = await params
+  const resolvedSearchParams = searchParams ? await searchParams : {}
+  const { created, error: actionError } = resolvedSearchParams
   const supabase = await createClient()
 
   const { data: { user } } = await supabase.auth.getUser()
@@ -144,6 +148,19 @@ export default async function StaffDetailPage({
       <Link href="/dashboard/staff" className="inline-flex w-fit items-center gap-1 text-sm text-text-secondary hover:text-text-primary">← Back to staff
       </Link>
 
+      {created === '1' && (
+        <div role="status" className="rounded-xl bg-success-bg px-4 py-3 text-sm text-success-text">
+          Staff member added successfully. Staff number:{' '}
+          <span className="font-mono font-semibold">{staff.staff_no}</span>
+        </div>
+      )}
+
+      {actionError && (
+        <p role="alert" className="rounded-xl bg-danger-bg px-4 py-3 text-sm text-danger-text">
+          {actionError}
+        </p>
+      )}
+
       <div className="flex items-center justify-between mt-4 mb-6">
         <div className="flex items-center gap-3">
           <span className="w-11 h-11 rounded-full bg-school-soft text-school-ink flex items-center justify-center text-sm font-medium">
@@ -198,6 +215,10 @@ export default async function StaffDetailPage({
             <h3 className="text-sm font-medium text-text-primary">Employment Information</h3>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-4 gap-x-6 text-sm">
+            <div>
+              <p className="text-text-secondary text-xs mb-0.5">Staff Number</p>
+              <p className="text-text-primary font-mono">{staff.staff_no}</p>
+            </div>
             <div>
               <p className="text-text-secondary text-xs mb-0.5">Department</p>
               <p className={staff.departments?.name ? 'text-text-primary' : 'text-text-muted'}>{staff.departments?.name ?? 'Not assigned'}</p>
